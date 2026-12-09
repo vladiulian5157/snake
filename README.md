@@ -40,8 +40,10 @@ The snake starts with 3 cells in the middle of the board, heading right.
 - Hitting a wall, an obstacle or its own body ends the round. Moving into the tail cell is allowed.
 - Eating food grows the snake; new food appears on a random free cell.
 - Filling the whole board wins the round.
+- Each food is worth 10 points.
 
 ## Development phases
 
 1. Board model, snake, food and obstacles
 2. Minimal GUI rendering and animation
+3. Single game session mechanics and scoring

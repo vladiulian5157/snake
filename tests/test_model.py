@@ -103,6 +103,16 @@ class FoodTests(unittest.TestCase):
         self.assertEqual(len(s.snake), 4)
         self.assertNotIn(s.food, s.snake)
 
+    def test_eating_scores(self):
+        s = make_state()
+        s.food = (6, 5)
+        s.step()
+        self.assertEqual(s.score, 10)
+        self.assertEqual(s.foods_eaten, 1)
+        s.food = (0, 0)
+        s.step()
+        self.assertEqual(s.score, 10)
+
     def test_win_when_board_is_full(self):
         s = GameState(BoardConfig(4, 1), random.Random(0))  # a single free cell left
         self.assertEqual(s.food, (3, 0))

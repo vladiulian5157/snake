@@ -162,7 +162,7 @@ class SnakeApp:
         if self.mode == OVER:
             won = self.state.status is Status.WON
             lines = ["You win!" if won else "Game over"]
-            lines.append(f"Length: {len(self.state.snake)}")
+            lines.append(f"Score: {self.state.score}")
             if not won:
                 lines.append(CRASH_TEXT.get(self.state.status, ""))
             lines.append("Press Enter or R to play again")
@@ -172,5 +172,6 @@ class SnakeApp:
     def _update_hud(self) -> None:
         playing = self.mode in (READY, RUNNING, PAUSED)
         parts = []
+        parts.append(f"Score {self.state.score}")
         parts.append(f"Length {len(self.state.snake)}")
         self.hud.config(text="   |   ".join(parts))

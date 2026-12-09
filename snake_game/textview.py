@@ -28,7 +28,7 @@ def run_interactive(state: GameState) -> None:
     print("Commands: w/a/s/d = turn and move, Enter = keep going, q = quit")
     while True:
         print(render(state))
-        print(f"Length: {len(state.snake)}")
+        print(f"Score: {state.score}")
         if state.is_over:
             print(f"Game over: {state.status.value} at {state.collision}")
             return

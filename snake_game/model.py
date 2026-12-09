@@ -8,6 +8,7 @@ from enum import Enum
 
 from .config import BoardConfig, Point
 
+POINTS_PER_FOOD = 10
 
 
 class Direction(Enum):
@@ -50,6 +51,8 @@ class GameState:
         self._pending: deque[Direction] = deque()
         self.status = Status.RUNNING
         self.collision: Point | None = None  # cell the head tried to enter when it died
+        self.score = 0
+        self.foods_eaten = 0
         self.food: Point | None = self._spawn_food()
 
     # ------------------------------------------------------------------ queries
@@ -99,6 +102,8 @@ class GameState:
         if not grows:
             self.snake.pop()
             return StepResult.MOVED
+        self.score += POINTS_PER_FOOD
+        self.foods_eaten += 1
         self.food = self._spawn_food()
         if self.food is None:
             self.status = Status.WON
