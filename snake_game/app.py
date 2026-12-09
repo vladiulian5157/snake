@@ -9,8 +9,10 @@ from tkinter import ttk
 from .config import BoardConfig
 from .model import Direction, GameState, Status, StepResult
 from .renderer import BoardRenderer
+from .session import Session
 
 READY, RUNNING, PAUSED, OVER = "ready", "running", "paused", "over"
+SUMMARY = "summary"
 FRAME_MS = 15  # render loop (~60 fps); game moves happen every `tick_s` seconds
 
 KEY_DIRECTIONS = {
@@ -37,6 +39,7 @@ class SnakeApp:
         self.root = root
         self.config = config
         self.tick_s = tick_ms / 1000.0
+        self.session = Session()
         self.last_tick = 0.0
 
         root.title("Snake")
@@ -62,9 +65,21 @@ class SnakeApp:
         self.prev = list(self.state.snake)
         self.eaten = None
         self.mode = READY
+        self.round_was_best = False
         self._refresh_ui()
 
     def restart(self) -> None:
+        self._new_round()
+
+    def next_round(self) -> None:
+        self._new_round()
+
+    def end_session(self) -> None:
+        self.mode = SUMMARY
+        self._refresh_ui()
+
+    def new_session(self) -> None:
+        self.session = Session()
         self._new_round()
 
     def _start_or_resume(self) -> None:
@@ -84,6 +99,12 @@ class SnakeApp:
     # -------------------------------------------------------------------- input
     def _on_key(self, event: tk.Event) -> None:
         key = event.keysym.lower()
+        if self.mode == SUMMARY:
+            if key == "return":
+                self.new_session()
+            elif key == "escape":
+                self.root.destroy()
+            return
         direction = KEY_DIRECTIONS.get(key)
         if direction is not None:
             if self.mode in (READY, PAUSED, RUNNING):
@@ -97,6 +118,8 @@ class SnakeApp:
             self.restart()
         elif key == "return" and self.mode == OVER:
             self.restart()
+        elif key == "escape" and self.mode == OVER:
+            self.end_session()
 
     # --------------------------------------------------------------- game loop
     def _frame(self) -> None:
@@ -125,6 +148,7 @@ class SnakeApp:
 
     def _finish_round(self) -> None:
         self.mode = OVER
+        self.round_was_best = self.session.finish_round(self.state.score)
         self._refresh_ui()
 
     # ----------------------------------------------------------------------- UI
@@ -140,7 +164,9 @@ class SnakeApp:
         if self.mode in (READY, RUNNING, PAUSED):
             specs = [("Start / Pause (Space)", self._toggle_pause), ("Restart (R)", self.restart)]
         else:
-            specs = [("Play again (Enter)", self.restart)]
+            if self.mode == SUMMARY:
+                return [("New session (Enter)", self.new_session), ("Quit (Esc)", self.root.destroy)]
+            specs = [("Next round (Enter)", self.next_round), ("End session (Esc)", self.end_session)]
         return specs
 
     def _status_text(self) -> str:
@@ -150,6 +176,8 @@ class SnakeApp:
             return "Space pauses, R restarts"
         if self.mode == PAUSED:
             return "Paused"
+        if self.mode == SUMMARY:
+            return "Session finished"
         if self.state.status is Status.WON:
             return "The board is full - perfect game!"
         return CRASH_TEXT.get(self.state.status, "")
@@ -159,19 +187,31 @@ class SnakeApp:
             return ["Ready?", "Press an arrow key or Space to start"]
         if self.mode == PAUSED:
             return ["Paused", "Press Space to resume"]
+        if self.mode == SUMMARY:
+            s = self.session
+            lines = ["Session over", f"Rounds played: {s.rounds_played}",
+                     f"Total score: {s.total_score}", f"Best round: {s.best_score}"]
+            return lines + ["Enter: new session   Esc: quit"]
         if self.mode == OVER:
             won = self.state.status is Status.WON
             lines = ["You win!" if won else "Game over"]
             lines.append(f"Score: {self.state.score}")
             if not won:
                 lines.append(CRASH_TEXT.get(self.state.status, ""))
-            lines.append("Press Enter or R to play again")
+            if self.round_was_best and not self.new_record:
+                lines.append("Best round of this session!")
+            lines.append("Enter: next round   Esc: end session")
             return lines
         return []
 
     def _update_hud(self) -> None:
         playing = self.mode in (READY, RUNNING, PAUSED)
         parts = []
+        rounds = self.session.round_number if playing else self.session.rounds_played
+        parts.append(f"Round {rounds}")
         parts.append(f"Score {self.state.score}")
         parts.append(f"Length {len(self.state.snake)}")
+        live = self.state.score if playing else 0  # the running round isn't in the session yet
+        parts.append(f"Session best {max(self.session.best_score, live)}")
+        parts.append(f"Total {self.session.total_score + live}")
         self.hud.config(text="   |   ".join(parts))

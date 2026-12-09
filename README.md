@@ -22,6 +22,7 @@ Controls: arrow keys / WASD steer, Space or P pause, R restart.
 | `snake_game/textview.py` | text rendering + terminal game loop |
 | `snake_game/renderer.py` | canvas drawing and smooth movement animation |
 | `snake_game/app.py` | window, input, game loop |
+| `snake_game/session.py` | multi-round session and cumulative scores |
 | `boards/*.json` | board layouts |
 | `tests/` | unit tests |
 
@@ -42,8 +43,14 @@ The snake starts with 3 cells in the middle of the board, heading right.
 - Filling the whole board wins the round.
 - Each food is worth 10 points.
 
+## Sessions
+
+After each round you can start the next one (Enter) or end the session (Esc). The HUD shows the
+round number, the session best and the cumulative total; the end-of-session screen summarises it.
+
 ## Development phases
 
 1. Board model, snake, food and obstacles
 2. Minimal GUI rendering and animation
 3. Single game session mechanics and scoring
+4. Multi-round session and session flow
