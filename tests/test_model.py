@@ -121,5 +121,35 @@ class FoodTests(unittest.TestCase):
         self.assertIsNone(s.food)
 
 
+class UndoTests(unittest.TestCase):
+    def test_undo_restores_position(self):
+        s = make_state()
+        s.food = (0, 0)
+        s.step()
+        s.step()
+        self.assertTrue(s.undo())
+        self.assertEqual(s.snake[0], (6, 5))
+
+    def test_undo_restores_eaten_food_and_score(self):
+        s = make_state()
+        s.food = (6, 5)
+        s.step()
+        self.assertEqual(s.score, 10)
+        self.assertTrue(s.undo())
+        self.assertEqual((s.score, len(s.snake), s.food), (0, 3, (6, 5)))
+
+    def test_undo_reverts_fatal_move(self):
+        s = make_state(8, 8)
+        s.food = (0, 0)
+        while s.step() != StepResult.DIED:
+            pass
+        self.assertTrue(s.undo())
+        self.assertEqual(s.status, Status.RUNNING)
+        self.assertIsNone(s.collision)
+
+    def test_undo_without_history(self):
+        self.assertFalse(make_state().undo())
+
+
 if __name__ == "__main__":
     unittest.main()

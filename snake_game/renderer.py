@@ -14,6 +14,7 @@ FOOD_COLOR, FOOD_SHINE = "#ef4444", "#fecaca"
 BODY_COLOR, HEAD_COLOR = "#3fb950", "#7ee787"
 CRASH_COLOR = "#ff2d2d"
 FONT = "Helvetica"
+EFFECT_SECONDS = 0.35
 
 
 def ease(t: float) -> float:
@@ -31,6 +32,7 @@ class BoardRenderer:
 
     def __init__(self, canvas: tk.Canvas, config: BoardConfig, cell: int = 32) -> None:
         self.canvas = canvas
+        self._effects: list[tuple[Point, float]] = []
         self.configure(config, cell)
 
     @property
@@ -87,6 +89,7 @@ class BoardRenderer:
         if state.food is not None:
             self._draw_food(state.food, t if eaten is not None else 1.0, now)
         self._draw_snake(state, prev_snake, t)
+        self._draw_effects(now)
         if state.status not in (Status.RUNNING, Status.WON):
             self._draw_collision(state, now)
 
@@ -95,6 +98,7 @@ class BoardRenderer:
             return
         cell = self.cell
         cx, cy = (p[0] + 0.5) * cell, (p[1] + 0.5) * cell
+        scale *= 1 + 0.07 * math.sin(now * 6)  # gentle pulsing
         r = cell * 0.34 * scale
         self.canvas.create_oval(cx - r, cy - r, cx + r, cy + r, fill=FOOD_COLOR, outline="", tags="dyn")
         s = r * 0.4
@@ -176,3 +180,20 @@ class BoardRenderer:
             c.create_text(w / 2, y, text=line, fill="#d1d5db", font=(FONT, 12), anchor="n",
                           width=panel_w - 24, justify="center", tags="dyn")
             y += 20 * n
+
+    # ---------------------------------------------------------------- effects
+    def add_eat_effect(self, p: Point, now: float) -> None:
+        self._effects.append((p, now))
+
+    def _draw_effects(self, now: float) -> None:
+        alive = []
+        for p, t0 in self._effects:
+            age = (now - t0) / EFFECT_SECONDS
+            if age >= 1:
+                continue
+            alive.append((p, t0))
+            cx, cy = (p[0] + 0.5) * self.cell, (p[1] + 0.5) * self.cell
+            r = self.cell * (0.3 + 0.8 * age)
+            self.canvas.create_oval(cx - r, cy - r, cx + r, cy + r, outline=FOOD_COLOR,
+                                    width=max(1, 4 * (1 - age)), tags="dyn")
+        self._effects = alive

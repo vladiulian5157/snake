@@ -24,6 +24,8 @@ Controls: arrow keys / WASD steer, Space or P pause, R restart.
 | `snake_game/app.py` | window, input, game loop |
 | `snake_game/session.py` | multi-round session and cumulative scores |
 | `snake_game/highscore.py` | persistent per-board high scores (`highscores.json`) |
+| `snake_game/settings.py` | saved settings (`settings.json`) |
+| `snake_game/audio.py` | optional sound effects |
 | `boards/*.json` | board layouts |
 | `tests/` | unit tests |
 
@@ -57,6 +59,12 @@ round number, the session best and the cumulative total; the end-of-session scre
 The best score of every board is saved in `highscores.json` (ignored by git) and loaded at startup.
 A corrupt file is ignored instead of crashing the game.
 
+## Undo, settings and polish
+
+- `U` / `Ctrl+Z` undoes the last move (limited per round, pauses the game). Not available after a crash.
+- `O` / `F2` opens the settings: speed, cell size, undos per round, board, sound. `M` toggles sound.
+- Eased movement, food pulsing, an "eaten" ring effect and short status messages.
+
 ## Development phases
 
 1. Board model, snake, food and obstacles
@@ -64,3 +72,4 @@ A corrupt file is ignored instead of crashing the game.
 3. Single game session mechanics and scoring
 4. Multi-round session and session flow
 5. High score persistence and JSON integration
+6. Undo, settings, polish and final UI enhancements

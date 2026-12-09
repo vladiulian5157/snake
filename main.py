@@ -34,13 +34,24 @@ def run_gui(args: argparse.Namespace) -> int:
 
     from snake_game.app import SnakeApp
     from snake_game.highscore import HighScores
-    config = load_board(args.board or DEFAULT_BOARD)
+    from snake_game.settings import Settings
+
+    settings = Settings.load(PROJECT_ROOT / "settings.json")
+    boards = discover_boards()
+    if args.board:
+        config = load_board(args.board)
+        if all(b.name != config.name for b in boards):
+            boards.append(config)
+    else:
+        config = next((b for b in boards if b.name == settings.board), boards[0] if boards else None)
+        if config is None:
+            raise ConfigError(f"no valid board files found in {BOARDS_DIR}")
     try:
         root = tk.Tk()
     except tk.TclError as exc:
         print(f"Cannot open a window ({exc}). Try --text for the terminal version.", file=sys.stderr)
         return 1
-    SnakeApp(root, config, HighScores(PROJECT_ROOT / "highscores.json"))
+    SnakeApp(root, config, HighScores(PROJECT_ROOT / "highscores.json"), settings, boards)
     root.mainloop()
     return 0
 

@@ -6,11 +6,14 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
+from .audio import Sound
 from .config import BoardConfig
 from .highscore import HighScores
 from .model import Direction, GameState, Status, StepResult
+from .model import POINTS_PER_FOOD
 from .renderer import BoardRenderer
 from .session import Session
+from .settings import CELL_RANGE, SPEED_RANGE, UNDO_RANGE, Settings
 
 READY, RUNNING, PAUSED, OVER = "ready", "running", "paused", "over"
 SUMMARY = "summary"
@@ -35,15 +38,21 @@ class SnakeApp:
         root: tk.Tk,
         config: BoardConfig,
         scores: HighScores,
-        tick_ms: int = 140,
-        cell: int = 32,
+        settings: Settings,
+        boards: list[BoardConfig],
     ) -> None:
         self.root = root
         self.config = config
-        self.tick_s = tick_ms / 1000.0
+        self.settings = settings
+        self.boards = boards
+        self.sound = Sound(root, settings.sound)
+        self.tick_s = 1.0 / settings.speed
+        cell = settings.cell_size
         self.scores = scores
         self.session = Session()
         self.last_tick = 0.0
+        self._temp_message = ""
+        self._temp_job: str | None = None
 
         root.title("Snake")
         root.resizable(False, False)
@@ -70,6 +79,7 @@ class SnakeApp:
         self.mode = READY
         self.round_was_best = False
         self.new_record = False
+        self.undos_left = self.settings.max_undos
         self._refresh_ui()
 
     def restart(self) -> None:
@@ -124,6 +134,13 @@ class SnakeApp:
             self.restart()
         elif key == "escape" and self.mode == OVER:
             self.end_session()
+        elif key == "u" or (key == "z" and event.state & 0x4):
+            self.undo()
+        elif key == "m":
+            self.settings.sound = self.sound.enabled = not self.sound.enabled
+            self._flash_message("Sound on" if self.sound.enabled else "Sound off")
+        elif key in ("o", "f2"):
+            self.open_settings()
 
     # --------------------------------------------------------------- game loop
     def _frame(self) -> None:
@@ -145,6 +162,10 @@ class SnakeApp:
         self.prev = list(self.state.snake)
         result = self.state.step()
         self.eaten = old_food if result in (StepResult.ATE, StepResult.WON) else None
+        if self.eaten is not None:
+            self.sound.play("eat")
+            self.renderer.add_eat_effect(self.eaten, now)
+            self._flash_message(f"Yum! +{POINTS_PER_FOOD}")
         if self.state.is_over:
             self._finish_round()
         else:
@@ -154,6 +175,8 @@ class SnakeApp:
         self.mode = OVER
         self.round_was_best = self.session.finish_round(self.state.score)
         self.new_record = self.scores.submit(self.config.name, self.state.score)
+        won = self.state.status is Status.WON
+        self.sound.play("record" if self.new_record else "win" if won else "die")
         self._refresh_ui()
 
     # ----------------------------------------------------------------------- UI
@@ -168,13 +191,17 @@ class SnakeApp:
     def _button_specs(self) -> list[tuple[str, object]]:
         if self.mode in (READY, RUNNING, PAUSED):
             specs = [("Start / Pause (Space)", self._toggle_pause), ("Restart (R)", self.restart)]
+            specs.append((f"Undo (U): {self.undos_left}", self.undo))
         else:
             if self.mode == SUMMARY:
                 return [("New session (Enter)", self.new_session), ("Quit (Esc)", self.root.destroy)]
             specs = [("Next round (Enter)", self.next_round), ("End session (Esc)", self.end_session)]
+        specs.append(("Settings (O)", self.open_settings))
         return specs
 
     def _status_text(self) -> str:
+        if self._temp_message and self.mode in (READY, RUNNING, PAUSED):
+            return self._temp_message
         if self.mode == READY:
             return "Steer with the arrow keys or WASD"
         if self.mode == RUNNING:
@@ -223,4 +250,98 @@ class SnakeApp:
         parts.append(f"Session best {max(self.session.best_score, live)}")
         parts.append(f"Total {self.session.total_score + live}")
         parts.append(f"High score {max(self.scores.get(self.config.name), self.state.score)}")
+        parts.append(f"Undos {self.undos_left}")
         self.hud.config(text="   |   ".join(parts))
+
+    # --------------------------------------------------------------------- undo
+    def undo(self) -> None:
+        if self.mode not in (RUNNING, PAUSED):
+            return
+        if self.settings.max_undos == 0:
+            self._flash_message("Undo is disabled in the settings")
+        elif self.undos_left <= 0:
+            self._flash_message("No undos left this round")
+        elif not self.state.undo():
+            self._flash_message("Nothing to undo")
+        else:
+            self.undos_left -= 1
+            self.prev = list(self.state.snake)
+            self.eaten = None
+            self.mode = PAUSED
+            self._flash_message("Move undone - press Space to continue")
+        self._refresh_ui()
+
+    # ----------------------------------------------------------------- messages
+    def _flash_message(self, text: str, ms: int = 1400) -> None:
+        self._temp_message = text
+        self.message.config(text=text)
+        if self._temp_job is not None:
+            self.root.after_cancel(self._temp_job)
+        self._temp_job = self.root.after(ms, self._clear_flash)
+
+    def _clear_flash(self) -> None:
+        self._temp_message = ""
+        self._temp_job = None
+        self.message.config(text=self._status_text())
+
+    # ----------------------------------------------------------------- settings
+    def open_settings(self) -> None:
+        if self.mode == SUMMARY:
+            return
+        if self.mode == RUNNING:
+            self.mode = PAUSED
+            self._refresh_ui()
+        win = tk.Toplevel(self.root)
+        win.title("Settings")
+        win.transient(self.root)
+        win.resizable(False, False)
+        frame = ttk.Frame(win, padding=12)
+        frame.pack()
+        speed = tk.IntVar(value=self.settings.speed)
+        cell = tk.IntVar(value=self.settings.cell_size)
+        undos = tk.IntVar(value=self.settings.max_undos)
+        sound = tk.BooleanVar(value=self.settings.sound)
+        board = tk.StringVar(value=self.config.name)
+
+        def add_scale(row: int, label: str, var: tk.IntVar, bounds: tuple[int, int]) -> None:
+            ttk.Label(frame, text=label).grid(row=row, column=0, sticky="w", pady=4)
+            tk.Scale(frame, variable=var, from_=bounds[0], to=bounds[1], orient="horizontal",
+                     length=190).grid(row=row, column=1, padx=8)
+
+        add_scale(0, "Speed (moves/s)", speed, SPEED_RANGE)
+        add_scale(1, "Cell size (px)", cell, CELL_RANGE)
+        add_scale(2, "Undos per round", undos, UNDO_RANGE)
+        ttk.Label(frame, text="Board").grid(row=3, column=0, sticky="w", pady=4)
+        ttk.Combobox(frame, textvariable=board, values=[b.name for b in self.boards],
+                     state="readonly").grid(row=3, column=1, sticky="ew", padx=8)
+        ttk.Checkbutton(frame, text="Sound effects", variable=sound).grid(
+            row=4, column=0, columnspan=2, sticky="w", pady=4)
+
+        def apply() -> None:
+            new = Settings(speed.get(), cell.get(), undos.get(), sound.get(), board.get(),
+                           path=self.settings.path)
+            win.destroy()
+            self._apply_settings(new)
+
+        row = ttk.Frame(frame)
+        row.grid(row=5, column=0, columnspan=2, pady=(8, 0), sticky="e")
+        ttk.Button(row, text="Cancel", command=win.destroy).pack(side="right", padx=4)
+        ttk.Button(row, text="Apply", command=apply).pack(side="right", padx=4)
+
+    def _apply_settings(self, new: Settings) -> None:
+        self.settings = new
+        new.save()
+        self.tick_s = 1.0 / new.speed
+        self.sound.enabled = new.sound
+        chosen = next((b for b in self.boards if b.name == new.board), self.config)
+        board_changed = chosen.name != self.config.name
+        self.config = chosen
+        if board_changed or new.cell_size != self.renderer.cell:
+            self.renderer.configure(self.config, new.cell_size)
+            self.hud.config(wraplength=self.renderer.width_px)
+        if board_changed:
+            self._new_round()
+            self._flash_message(f"Board: {chosen.name}")
+        else:
+            self._refresh_ui()
+            self._flash_message("Settings applied (undo limit counts from the next round)")

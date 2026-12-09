@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import random
 from collections import deque
+from dataclasses import dataclass
 from enum import Enum
 
 from .config import BoardConfig, Point
 
 POINTS_PER_FOOD = 10
+UNDO_DEPTH = 10
 
 
 class Direction(Enum):
@@ -38,6 +40,18 @@ class StepResult(Enum):
     WON = "won"
 
 
+@dataclass(frozen=True)
+class Snapshot:
+    """Everything needed to rewind the game by one move."""
+
+    snake: tuple[Point, ...]
+    direction: Direction
+    pending: tuple[Direction, ...]
+    food: Point | None
+    score: int
+    foods_eaten: int
+
+
 class GameState:
     """One round of Snake on a given board. The snake list is ordered head first."""
 
@@ -53,6 +67,7 @@ class GameState:
         self.collision: Point | None = None  # cell the head tried to enter when it died
         self.score = 0
         self.foods_eaten = 0
+        self._history: deque[Snapshot] = deque(maxlen=UNDO_DEPTH)
         self.food: Point | None = self._spawn_food()
 
     # ------------------------------------------------------------------ queries
@@ -82,6 +97,7 @@ class GameState:
         """Advance the game by one cell."""
         if self.is_over:
             return StepResult.WON if self.status is Status.WON else StepResult.DIED
+        self._history.append(self.snapshot())
         if self._pending:
             self.direction = self._pending.popleft()
         dx, dy = self.direction.value
@@ -119,3 +135,33 @@ class GameState:
     def _spawn_food(self) -> Point | None:
         cells = self.free_cells()
         return self.rng.choice(cells) if cells else None
+
+    # --------------------------------------------------------------------- undo
+    def snapshot(self) -> Snapshot:
+        return Snapshot(
+            tuple(self.snake),
+            self.direction,
+            tuple(self._pending),
+            self.food,
+            self.score,
+            self.foods_eaten,
+        )
+
+    @property
+    def can_undo(self) -> bool:
+        return bool(self._history)
+
+    def undo(self) -> bool:
+        """Rewind the last move (also reverts a fatal one). Returns False if no history."""
+        if not self._history:
+            return False
+        snap = self._history.pop()
+        self.snake = list(snap.snake)
+        self.direction = snap.direction
+        self._pending = deque(snap.pending)
+        self.food = snap.food
+        self.score = snap.score
+        self.foods_eaten = snap.foods_eaten
+        self.status = Status.RUNNING
+        self.collision = None
+        return True
