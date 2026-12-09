@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -50,6 +51,27 @@ def validate_board(config: BoardConfig) -> None:
     snake = config.start_snake()
     if any(p in config.obstacles for p in snake):
         raise ConfigError("an obstacle overlaps the snake's starting position")
+    cx, cy = snake[0]
+    if any((cx + i, cy) in config.obstacles for i in range(1, 4)):
+        raise ConfigError("obstacles block the snake's starting runway")
+    if len(config.obstacles) > 0.4 * config.width * config.height:
+        raise ConfigError("too many obstacles (at most 40% of the board)")
+    _check_connected(config, snake[0])
+
+
+def _check_connected(config: BoardConfig, start: Point) -> None:
+    """Every free cell must be reachable, otherwise food could spawn in a sealed pocket."""
+    free = config.width * config.height - len(config.obstacles)
+    seen = {start}
+    queue = deque([start])
+    while queue:
+        x, y = queue.popleft()
+        for nxt in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if config.in_bounds(nxt) and nxt not in config.obstacles and nxt not in seen:
+                seen.add(nxt)
+                queue.append(nxt)
+    if len(seen) != free:
+        raise ConfigError(f"{free - len(seen)} free cells are unreachable (sealed-off area)")
 
 
 def parse_board(data: object, default_name: str = "Custom") -> BoardConfig:
@@ -75,6 +97,8 @@ def parse_board(data: object, default_name: str = "Custom") -> BoardConfig:
         ):
             raise ConfigError(f"invalid obstacle {item!r}, expected [x, y]")
         point = (item[0], item[1])
+        if point in obstacles:
+            raise ConfigError(f"duplicate obstacle {list(point)}")
         obstacles.add(point)
 
     name = str(data.get("name", default_name)).strip() or default_name
@@ -97,3 +121,18 @@ def load_board(path: str | Path) -> BoardConfig:
         return parse_board(data, default_name=path.stem.replace("_", " ").title())
     except ConfigError as exc:
         raise ConfigError(f"{path.name}: {exc}") from exc
+
+
+def discover_boards(directory: str | Path = BOARDS_DIR) -> list[BoardConfig]:
+    """All valid boards in a directory (invalid files are skipped), sorted by file name."""
+    boards: list[BoardConfig] = []
+    names: set[str] = set()
+    for path in sorted(Path(directory).glob("*.json")):
+        try:
+            board = load_board(path)
+        except ConfigError:
+            continue
+        if board.name not in names:
+            names.add(board.name)
+            boards.append(board)
+    return boards

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from snake_game.config import (
     BOARDS_DIR, DEFAULT_BOARD, ConfigError, load_board, parse_board,
+    discover_boards,
 )
 
 
@@ -38,6 +39,24 @@ class ParseTests(unittest.TestCase):
         with self.assertRaises(ConfigError):
             parse_board({"width": 10, "height": 10, "obstacles": [[4, 5]]})
 
+    def test_duplicate_obstacle(self):
+        with self.assertRaises(ConfigError):
+            parse_board({"width": 10, "height": 10, "obstacles": [[1, 1], [1, 1]]})
+
+    def test_runway_blocked(self):
+        with self.assertRaises(ConfigError):
+            parse_board({"width": 10, "height": 10, "obstacles": [[7, 5]]})
+
+    def test_sealed_area(self):
+        wall = [[x, 2] for x in range(10)]  # splits the board in two halves
+        with self.assertRaises(ConfigError):
+            parse_board({"width": 10, "height": 10, "obstacles": wall})
+
+    def test_too_many_obstacles(self):
+        cells = [[x, y] for x in range(10) for y in range(10) if y != 5][:60]
+        with self.assertRaises(ConfigError):
+            parse_board({"width": 10, "height": 10, "obstacles": cells})
+
 
 class LoadTests(unittest.TestCase):
     def test_default_board_loads(self):
@@ -58,6 +77,19 @@ class LoadTests(unittest.TestCase):
             path = Path(tmp) / "my_board.json"
             path.write_text(json.dumps({"width": 10, "height": 10}))
             self.assertEqual(load_board(path).name, "My Board")
+
+    def test_all_shipped_boards_are_valid(self):
+        files = sorted(BOARDS_DIR.glob("*.json"))
+        self.assertGreaterEqual(len(files), 4)
+        for f in files:
+            load_board(f)
+        self.assertEqual(len(discover_boards()), len(files))
+
+    def test_discover_skips_invalid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "ok.json").write_text(json.dumps({"width": 10, "height": 10}))
+            (Path(tmp) / "bad.json").write_text("nope")
+            self.assertEqual([b.name for b in discover_boards(tmp)], ["Ok"])
 
 
 if __name__ == "__main__":

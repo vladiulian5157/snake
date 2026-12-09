@@ -10,6 +10,7 @@ from pathlib import Path
 
 from snake_game import textview
 from snake_game.config import DEFAULT_BOARD, ConfigError, load_board
+from snake_game.config import BOARDS_DIR, PROJECT_ROOT, discover_boards
 from snake_game.model import GameState
 
 
@@ -18,6 +19,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--board", type=Path, help=f"board JSON file (default: {DEFAULT_BOARD.name})")
     parser.add_argument("--text", action="store_true", help="play in the terminal instead of the GUI")
     parser.add_argument("--seed", type=int, help="random seed (text mode)")
+    parser.add_argument("--list-boards", action="store_true", help="list the boards in boards/ and exit")
     return parser
 
 
@@ -31,20 +33,29 @@ def run_gui(args: argparse.Namespace) -> int:
     import tkinter as tk
 
     from snake_game.app import SnakeApp
+    from snake_game.highscore import HighScores
     config = load_board(args.board or DEFAULT_BOARD)
     try:
         root = tk.Tk()
     except tk.TclError as exc:
         print(f"Cannot open a window ({exc}). Try --text for the terminal version.", file=sys.stderr)
         return 1
-    SnakeApp(root, config)
+    SnakeApp(root, config, HighScores(PROJECT_ROOT / "highscores.json"))
     root.mainloop()
+    return 0
+
+
+def list_boards() -> int:
+    for board in discover_boards():
+        print(f"{board.name:<12} {board.width}x{board.height}  {len(board.obstacles)} obstacles")
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.list_boards:
+            return list_boards()
         if not args.text:
             return run_gui(args)
         return run_text(args)

@@ -23,6 +23,7 @@ Controls: arrow keys / WASD steer, Space or P pause, R restart.
 | `snake_game/renderer.py` | canvas drawing and smooth movement animation |
 | `snake_game/app.py` | window, input, game loop |
 | `snake_game/session.py` | multi-round session and cumulative scores |
+| `snake_game/highscore.py` | persistent per-board high scores (`highscores.json`) |
 | `boards/*.json` | board layouts |
 | `tests/` | unit tests |
 
@@ -34,6 +35,9 @@ Controls: arrow keys / WASD steer, Space or P pause, R restart.
 
 `x` grows to the right, `y` grows downwards, both starting at 0.
 The snake starts with 3 cells in the middle of the board, heading right.
+A board is rejected if it is smaller than 8 or larger than 50 cells per side, has duplicate or
+out-of-range obstacles, blocks the snake's start or runway, covers more than 40% of the cells,
+or splits the free cells into unreachable pockets. `python main.py --list-boards` shows the valid ones.
 
 ## Rules
 
@@ -48,9 +52,15 @@ The snake starts with 3 cells in the middle of the board, heading right.
 After each round you can start the next one (Enter) or end the session (Esc). The HUD shows the
 round number, the session best and the cumulative total; the end-of-session screen summarises it.
 
+## High scores
+
+The best score of every board is saved in `highscores.json` (ignored by git) and loaded at startup.
+A corrupt file is ignored instead of crashing the game.
+
 ## Development phases
 
 1. Board model, snake, food and obstacles
 2. Minimal GUI rendering and animation
 3. Single game session mechanics and scoring
 4. Multi-round session and session flow
+5. High score persistence and JSON integration

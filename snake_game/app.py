@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from .config import BoardConfig
+from .highscore import HighScores
 from .model import Direction, GameState, Status, StepResult
 from .renderer import BoardRenderer
 from .session import Session
@@ -33,12 +34,14 @@ class SnakeApp:
         self,
         root: tk.Tk,
         config: BoardConfig,
+        scores: HighScores,
         tick_ms: int = 140,
         cell: int = 32,
     ) -> None:
         self.root = root
         self.config = config
         self.tick_s = tick_ms / 1000.0
+        self.scores = scores
         self.session = Session()
         self.last_tick = 0.0
 
@@ -66,6 +69,7 @@ class SnakeApp:
         self.eaten = None
         self.mode = READY
         self.round_was_best = False
+        self.new_record = False
         self._refresh_ui()
 
     def restart(self) -> None:
@@ -149,6 +153,7 @@ class SnakeApp:
     def _finish_round(self) -> None:
         self.mode = OVER
         self.round_was_best = self.session.finish_round(self.state.score)
+        self.new_record = self.scores.submit(self.config.name, self.state.score)
         self._refresh_ui()
 
     # ----------------------------------------------------------------------- UI
@@ -191,6 +196,7 @@ class SnakeApp:
             s = self.session
             lines = ["Session over", f"Rounds played: {s.rounds_played}",
                      f"Total score: {s.total_score}", f"Best round: {s.best_score}"]
+            lines.append(f"High score on {self.config.name}: {self.scores.get(self.config.name)}")
             return lines + ["Enter: new session   Esc: quit"]
         if self.mode == OVER:
             won = self.state.status is Status.WON
@@ -198,6 +204,8 @@ class SnakeApp:
             lines.append(f"Score: {self.state.score}")
             if not won:
                 lines.append(CRASH_TEXT.get(self.state.status, ""))
+            if self.new_record:
+                lines.append("New high score!")
             if self.round_was_best and not self.new_record:
                 lines.append("Best round of this session!")
             lines.append("Enter: next round   Esc: end session")
@@ -214,4 +222,5 @@ class SnakeApp:
         live = self.state.score if playing else 0  # the running round isn't in the session yet
         parts.append(f"Session best {max(self.session.best_score, live)}")
         parts.append(f"Total {self.session.total_score + live}")
+        parts.append(f"High score {max(self.scores.get(self.config.name), self.state.score)}")
         self.hud.config(text="   |   ".join(parts))
