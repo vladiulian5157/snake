@@ -1,0 +1,42 @@
+# Snake
+
+A Snake game in Python (standard library only: `tkinter` for the GUI, `unittest` for tests).
+Requires Python 3.10+.
+
+## Run
+
+```bash
+python main.py            # terminal version (w/a/s/d + Enter)
+python main.py --board boards/default.json
+python -m unittest        # run the tests
+```
+
+## Project layout
+
+| Path | Purpose |
+|------|---------|
+| `snake_game/config.py` | `BoardConfig`, JSON parsing and validation |
+| `snake_game/model.py` | game rules: movement, food, collisions |
+| `snake_game/textview.py` | text rendering + terminal game loop |
+| `boards/*.json` | board layouts |
+| `tests/` | unit tests |
+
+## Board format
+
+```json
+{ "name": "Pillars", "width": 20, "height": 15, "obstacles": [[4, 3], [5, 3]] }
+```
+
+`x` grows to the right, `y` grows downwards, both starting at 0.
+The snake starts with 3 cells in the middle of the board, heading right.
+
+## Rules
+
+- The snake moves one cell per tick and cannot reverse onto itself.
+- Hitting a wall, an obstacle or its own body ends the round. Moving into the tail cell is allowed.
+- Eating food grows the snake; new food appears on a random free cell.
+- Filling the whole board wins the round.
+
+## Development phases
+
+1. Board model, snake, food and obstacles
