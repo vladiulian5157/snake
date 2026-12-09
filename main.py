@@ -16,6 +16,7 @@ from snake_game.model import GameState
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Snake with configurable JSON boards.")
     parser.add_argument("--board", type=Path, help=f"board JSON file (default: {DEFAULT_BOARD.name})")
+    parser.add_argument("--text", action="store_true", help="play in the terminal instead of the GUI")
     parser.add_argument("--seed", type=int, help="random seed (text mode)")
     return parser
 
@@ -26,9 +27,26 @@ def run_text(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_gui(args: argparse.Namespace) -> int:
+    import tkinter as tk
+
+    from snake_game.app import SnakeApp
+    config = load_board(args.board or DEFAULT_BOARD)
+    try:
+        root = tk.Tk()
+    except tk.TclError as exc:
+        print(f"Cannot open a window ({exc}). Try --text for the terminal version.", file=sys.stderr)
+        return 1
+    SnakeApp(root, config)
+    root.mainloop()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if not args.text:
+            return run_gui(args)
         return run_text(args)
     except ConfigError as exc:
         print(f"Board error: {exc}", file=sys.stderr)

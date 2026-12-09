@@ -1,0 +1,176 @@
+"""Tkinter front end: window, input handling, game loop and round flow."""
+
+from __future__ import annotations
+
+import time
+import tkinter as tk
+from tkinter import ttk
+
+from .config import BoardConfig
+from .model import Direction, GameState, Status, StepResult
+from .renderer import BoardRenderer
+
+READY, RUNNING, PAUSED, OVER = "ready", "running", "paused", "over"
+FRAME_MS = 15  # render loop (~60 fps); game moves happen every `tick_s` seconds
+
+KEY_DIRECTIONS = {
+    "up": Direction.UP, "w": Direction.UP,
+    "down": Direction.DOWN, "s": Direction.DOWN,
+    "left": Direction.LEFT, "a": Direction.LEFT,
+    "right": Direction.RIGHT, "d": Direction.RIGHT,
+}
+CRASH_TEXT = {
+    Status.HIT_WALL: "You hit the wall",
+    Status.HIT_OBSTACLE: "You hit an obstacle",
+    Status.HIT_SELF: "You bit yourself",
+}
+
+
+class SnakeApp:
+    def __init__(
+        self,
+        root: tk.Tk,
+        config: BoardConfig,
+        tick_ms: int = 140,
+        cell: int = 32,
+    ) -> None:
+        self.root = root
+        self.config = config
+        self.tick_s = tick_ms / 1000.0
+        self.last_tick = 0.0
+
+        root.title("Snake")
+        root.resizable(False, False)
+        self.hud = ttk.Label(root, anchor="w", padding=(8, 6), font=("Helvetica", 11))
+        self.hud.pack(fill="x")
+        self.canvas = tk.Canvas(root, highlightthickness=0, bg="#1b261b")
+        self.canvas.pack()
+        self.renderer = BoardRenderer(self.canvas, config, cell)
+        self.hud.config(wraplength=self.renderer.width_px)
+        self.message = ttk.Label(root, anchor="center", padding=(8, 4))
+        self.message.pack(fill="x")
+        self.buttons = ttk.Frame(root, padding=(8, 0, 8, 8))
+        self.buttons.pack(fill="x")
+
+        root.bind("<KeyPress>", self._on_key)
+        self._new_round()
+        self._frame()
+
+    # ------------------------------------------------------------ round control
+    def _new_round(self) -> None:
+        self.state = GameState(self.config)
+        self.prev = list(self.state.snake)
+        self.eaten = None
+        self.mode = READY
+        self._refresh_ui()
+
+    def restart(self) -> None:
+        self._new_round()
+
+    def _start_or_resume(self) -> None:
+        self.prev = list(self.state.snake)
+        self.eaten = None
+        self.last_tick = time.perf_counter()
+        self.mode = RUNNING
+        self._refresh_ui()
+
+    def _toggle_pause(self) -> None:
+        if self.mode == RUNNING:
+            self.mode = PAUSED
+            self._refresh_ui()
+        elif self.mode in (READY, PAUSED):
+            self._start_or_resume()
+
+    # -------------------------------------------------------------------- input
+    def _on_key(self, event: tk.Event) -> None:
+        key = event.keysym.lower()
+        direction = KEY_DIRECTIONS.get(key)
+        if direction is not None:
+            if self.mode in (READY, PAUSED, RUNNING):
+                self.state.turn(direction)
+                if self.mode != RUNNING and direction != self.state.direction.opposite:
+                    self._start_or_resume()
+            return
+        if key in ("space", "p"):
+            self._toggle_pause()
+        elif key == "r":
+            self.restart()
+        elif key == "return" and self.mode == OVER:
+            self.restart()
+
+    # --------------------------------------------------------------- game loop
+    def _frame(self) -> None:
+        now = time.perf_counter()
+        if self.mode == RUNNING and now - self.last_tick >= self.tick_s:
+            self.last_tick += self.tick_s
+            if now - self.last_tick >= self.tick_s:  # fell behind (e.g. window being dragged)
+                self.last_tick = now
+            self._tick(now)
+        progress = 1.0
+        if self.mode == RUNNING:
+            progress = (now - self.last_tick) / self.tick_s
+        self.renderer.draw(self.state, self.prev, progress, now, self.eaten)
+        self.renderer.draw_overlay(self._overlay_lines(), "bottom" if self.mode in (READY, PAUSED) else "center")
+        self.root.after(FRAME_MS, self._frame)
+
+    def _tick(self, now: float) -> None:
+        old_food = self.state.food
+        self.prev = list(self.state.snake)
+        result = self.state.step()
+        self.eaten = old_food if result in (StepResult.ATE, StepResult.WON) else None
+        if self.state.is_over:
+            self._finish_round()
+        else:
+            self._update_hud()
+
+    def _finish_round(self) -> None:
+        self.mode = OVER
+        self._refresh_ui()
+
+    # ----------------------------------------------------------------------- UI
+    def _refresh_ui(self) -> None:
+        self._update_hud()
+        self.message.config(text=self._status_text())
+        for child in self.buttons.winfo_children():
+            child.destroy()
+        for label, command in self._button_specs():
+            ttk.Button(self.buttons, text=label, command=command, takefocus=False).pack(side="left", padx=4)
+
+    def _button_specs(self) -> list[tuple[str, object]]:
+        if self.mode in (READY, RUNNING, PAUSED):
+            specs = [("Start / Pause (Space)", self._toggle_pause), ("Restart (R)", self.restart)]
+        else:
+            specs = [("Play again (Enter)", self.restart)]
+        return specs
+
+    def _status_text(self) -> str:
+        if self.mode == READY:
+            return "Steer with the arrow keys or WASD"
+        if self.mode == RUNNING:
+            return "Space pauses, R restarts"
+        if self.mode == PAUSED:
+            return "Paused"
+        if self.state.status is Status.WON:
+            return "The board is full - perfect game!"
+        return CRASH_TEXT.get(self.state.status, "")
+
+    def _overlay_lines(self) -> list[str]:
+        if self.mode == READY:
+            return ["Ready?", "Press an arrow key or Space to start"]
+        if self.mode == PAUSED:
+            return ["Paused", "Press Space to resume"]
+        if self.mode == OVER:
+            won = self.state.status is Status.WON
+            lines = ["You win!" if won else "Game over"]
+            lines.append(f"Length: {len(self.state.snake)}")
+            if not won:
+                lines.append(CRASH_TEXT.get(self.state.status, ""))
+            lines.append("Press Enter or R to play again")
+            return lines
+        return []
+
+    def _update_hud(self) -> None:
+        playing = self.mode in (READY, RUNNING, PAUSED)
+        parts = []
+        parts.append(f"Length {len(self.state.snake)}")
+        self.hud.config(text="   |   ".join(parts))
